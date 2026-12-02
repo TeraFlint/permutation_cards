@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html>
+	<head>
+		<title>Permutations</title>
+		<link rel="stylesheet" href="style.css">
+		<script src="permutations.js"></script>
+		<script src="css_colors.js"></script>
+		<script>
+			const make_html =  (type, attributes, ...children) => `<${ type }${ Object.entries(attributes || {}).map((pair) => ` ${ pair[0] }="${ pair[1] }"`).join("") }>${ children.join("") }</${ type }>`;
+			const make_svg = (width, height, zoom, ...children) => `<svg xmlns="http://www.w3.org/2000/svg" width="${ width * zoom }" height="${ height * zoom }" viewbox="0 0 ${ width } ${ height }" version="1.0">${ children.join(" ") }</svg>`;
+			const make_svg_defs = (...children) => `<svg style="visibility: hidden; position: absolute;" xmlns="http://www.w3.org/2000/svg" width="0" height="0" version="1.0"><defs>${ children.join(" ") }</defs></svg>`;
+
+			// y coordinates of the connector points.
+			const card_y = (y, config) =>
+			{
+				const symmetric  = { top: 30, bottom: 30 };
+				const asymmetric = { top: 30, bottom: 20 };
+				const setting = config.is_rotational ? symmetric : asymmetric;
+
+				const stretch = Math.min(1, 0.5 + 0.1 * config.colors.length); // 2 -> 70%, 5+ -> 100%
+				const active_height = 140 - setting.top - setting.bottom;
+				return setting.top + active_height * (1 - stretch) / 2 + y * active_height * stretch / (config.colors.length - 1);
+			};
+
+			const make_card_definitions = (config) => 
+			{
+				const make_gradient = (id, from, to) => `<linearGradient id="${ id }"><stop offset="20%" stop-color="${ from }" /><stop offset="80%" stop-color="${ to }" /></linearGradient>`;
+				const make_line = (id, delta) => `<path id="${ id }" fill="transparent" stroke-width="10" d="M 0 0 C 50 0 50 ${ delta } 100 ${ delta }" />`;
+
+				const solid_background = (color) => `<rect width="100" height="140" fill="${ color }"></rect>`;
+				const rotation_style = { style: "transform: rotate(180deg); transform-origin: 50% 50%;" };
+
+				const gradients = [];
+				for (let i = 0; i < config.colors.length; ++i)
+				{
+					for (let j = 0; j < config.colors.length; ++j)
+					{
+						const from = i;
+						const to = config.is_rotational ? config.colors.length - 1 - j : j;
+						gradients.push(make_gradient(`gradient_${ i }_${ j }`, config.colors[from], config.colors[to]));	
+					}
+				}
+
+				const delta = card_y(1, config) - card_y(0, config);
+				const lines = [];
+				for (let i = 0; i < config.colors.length - 1; ++i)
+				{
+					const steps = config.colors.length - 1 - i;
+					lines.push(make_line(`line_up_${ steps }`, -steps * delta));
+				}
+				lines.push(make_line("line_flat", 0.00001)); // won't render if it's 0.
+				for (let i = 0; i < config.colors.length - 1; ++i)
+				{
+					const steps = i + 1;
+					lines.push(make_line(`line_down_${ steps }`, steps * delta));
+				}
+
+				const connectors = [];
+				for (let i = 0; i < config.colors.length; ++i)
+				{
+					const from = i;
+					const to = config.is_rotational ? config.colors.length - 1 - i : i;
+					connectors.push(`<circle r="9" cx="0"   cy="${ card_y(from, config) }" fill="${ config.colors[i] }" />`);
+					connectors.push(`<circle r="9" cx="100" cy="${ card_y(to,   config) }" fill="${ config.colors[i] }" />`);
+				}
+				const card_base = make_html("g", { id: "card_base" }, solid_background("white"), ...connectors);
+
+				// first version, unused.
+				const two_cycle_backside = 
+				[
+					`<circle r="10" cx="50" cy="30" fill="black" />`,
+					`<path stroke="black" stroke-width="8" fill="transparent" d="M 50 30 Q 80 70 59 101" />`,
+				];
+
+				const four_cycle_backside = 
+				[
+					`<circle r="10" cx="50" cy="30" fill="black" />`,
+					`<path stroke="black" stroke-width="8" fill="transparent" d="M 50 30 Q 70 35 74 57" />`,
+
+					`<circle r="10" cx="75" cy="70" fill="black" />`,
+					`<path stroke="black" stroke-width="8" fill="transparent" d="M 75 70 Q 77 96 62 105" />`,
+				];
+
+				const backside_half1 = make_html("g", {}, ...four_cycle_backside);
+				const backside_half2 = make_html("g", rotation_style, ...four_cycle_backside);
+				const card_backside = make_html("g", { id: "card_backside" }, solid_background("silver"), backside_half1, backside_half2);
+
+				return make_svg_defs(...gradients, ...lines, card_base, card_backside);
+			}
+
+			const make_card_front = (permutation, config) => 
+			{
+				const own_rotation = permutation.permutation.join() === permutation.rotated.join();
+				const own_inverse  = permutation.permutation.join() === permutation.inverse.join();
+
+				const background = `<use href="#card_base" />`;
+
+				const length = permutation.permutation.length;
+				const make_connection = (from, to) => 
+				{
+					const shape = from > to ? `line_up_${ from-to }` : from < to ? `line_down_${ to-from }` : "line_flat";
+					const gradient = `gradient_${ from }_${ to }`;
+					return `<use href="#${ shape }" y="${ card_y(from, config) }" stroke="url(#${ gradient })" />`
+				};
+				
+				// since we begin left in order draw the right ends at the indices, we effectively draw the inverse permutation.
+				// but the drawing order is still important to keep the colors in the right order,
+				// so instead of permutation.permutation, we're going to use permutation.inverse to draw.
+				let index = 0;
+				const connections = permutation.inverse.map((val) => make_connection(index++, val));
+
+				const rotate_symbol = !own_rotation ? null : `<text x="92" y="12" text-anchor="middle">&#x21ba;</text>`;
+				const mirror_symbol = !own_inverse  ? null : `<text x="8"  y="12" text-anchor="middle">&#x21cb;</text>`;
+
+				const label_config = { x: 50, y: 16, "text-anchor": "middle" };
+				const rotation_style = { style: "transform: rotate(180deg); transform-origin: 50% 50%;" };
+				const label1 = make_html("text", label_config, Permutations.label(permutation.permutation, config));
+				const label2 = make_html("text", label_config, Permutations.label(Permutations.rotate(permutation.permutation), config));
+				const group1 = make_html("g", {}, label1, rotate_symbol, mirror_symbol);
+				const group2 = make_html("g", rotation_style, label2, rotate_symbol, mirror_symbol);
+				const groups = config.is_rotational ? [group1, group2] : [group1];
+
+				return make_svg(100, 140, config.zoom, background, ...connections, ...groups);
+			};
+
+			const make_card_back = (config) => make_svg(100, 140, config.zoom, `<use href="#card_backside" />`);
+
+			const populate_cards = (parent, config) => 
+			{
+				document.body.style.setProperty("--zoom", config.zoom);
+				parent.innerHTML = make_card_definitions(config);
+				
+				if (config.show_backside)
+				{
+					const holder = document.createElement("div");
+					holder.classList.add("card_holder");
+					holder.classList.add("noprint");
+					parent.appendChild(holder);
+
+					const back = document.createElement("div");
+					back.classList.add("card");
+					back.innerHTML = make_card_back(config);
+					holder.appendChild(back);
+				}
+
+				const occurances = {};
+				const permutations = Permutations.list(config.colors.length);
+				permutations.forEach((permutation) => 
+				{
+					if (config.no_duplicates)
+					{
+						if (occurances[permutation.permutation] === true)
+						{
+							return;
+						}						
+						occurances[permutation.permutation] = true;
+						occurances[permutation.rotated] = true;
+					}
+
+					for (let i = 0; i < config.card_sets; ++i)
+					{
+						const holder = document.createElement("div");
+						holder.classList.add("card_holder");
+						if (i > 0)
+						{
+							holder.classList.add("onlyprint");
+						}
+						parent.appendChild(holder);
+
+						const front = document.createElement("div");
+						front.classList.add("card");
+						front.innerHTML = make_card_front(permutation, config);
+						holder.appendChild(front);
+
+						if (config.show_backside)
+						{
+							const back = document.createElement("div");
+							back.classList.add("card");
+							back.classList.add("onlyprint");
+							back.innerHTML = make_card_back(config);
+							holder.appendChild(back);
+						}
+					}
+				});
+			};
+
+			const text_line_id = (index) => `color_text_${ index }`;
+
+			const make_color_line = (line_index, selection) => 
+			{
+				const line = document.createElement("div");
+				
+				const text = document.createElement("input");
+				text.setAttribute("id", text_line_id(line_index));
+				text.setAttribute("placeholder", "css or #hex color");
+				text.setAttribute("list", "css_colors");
+				text.value = selection;
+				
+				text.oninput = () => text.style.background = `white linear-gradient(90deg, transparent 80%, ${ text.value.trim() } 90%)`;
+				text.oninput();
+
+				line.appendChild(text);
+				return line;
+			};
+
+			const populate_color_selection = (parent, colors) => 
+			{
+				while (parent.firstChild)
+				{
+					parent.removeChild(parent.firstChild);
+				}
+
+				// create data list with css color suggestions
+				const suggestions = document.createElement("datalist");
+				suggestions.setAttribute("id", "css_colors");
+				css_colors.forEach((color) => 
+				{
+					const option = document.createElement("option");
+					option.setAttribute("value", color);
+					suggestions.appendChild(option);
+				});
+				parent.appendChild(suggestions);
+
+				let index = 0;
+				colors.forEach((color) => parent.appendChild(make_color_line(index++, color)));
+			};
+
+			const insert_color_line = (parent) => 
+			{
+				// reminder: the children count is off by one due to the suggestion list.
+				const line_count = parent.children.length - 1;
+				const random_color = css_colors[Math.floor(Math.random() * css_colors.length)];
+				parent.appendChild(make_color_line(line_count, random_color));
+			};
+
+			const remove_color_line = (parent) => 
+			{
+				// reminder: the children count is off by one due to the suggestion list.
+				const line_count = parent.children.length - 1;
+				if (line_count > 2)
+				{
+					parent.children[parent.children.length - 1].remove();
+				}
+			};
+
+			const populate_presets = (parent, color_selector, presets) => 
+			{
+				for (const [name, colors] of Object.entries(presets))
+				{
+					const button = document.createElement("button");
+					button.innerHTML = name;
+					button.onclick = () => populate_color_selection(color_selector, colors);
+					button.style.background = `linear-gradient(${ colors.map((c) => `color-mix(in oklab, ${ c }, white)`).join(", ") })`;
+					parent.appendChild(button);
+				}
+			};
+
+			window.addEventListener("load", () => 
+			{
+				// html elements
+				const content_element = document.getElementById("content");
+				const apply_button    = document.getElementById("apply");
+				const type_dropdown   = document.getElementById("card_type");
+				const color_selector  = document.getElementById("color_selector");
+				const more_button     = document.getElementById("more_colors");
+				const less_button     = document.getElementById("less_colors");
+				const zoom_range      = document.getElementById("zoom_level_range");
+				const zoom_label      = document.getElementById("zoom_level_label");
+				const label_dropdown  = document.getElementById("label_type");
+				const sides_dropdown  = document.getElementById("side_type");
+
+				const config_area     = document.getElementById("config_area");
+				const config_button   = document.getElementById("config_button");
+				const preset_area     = document.getElementById("presets");
+
+				// config visibility toggle
+				let config_visible = false;
+				config_button.onclick = () => 
+				{
+					config_area.style.visibility = config_visible ? "visible" : "hidden";
+					config_visible ^= true;
+				};
+				config_button.onclick();
+
+				// config
+				const presets = 
+				{
+					simple:  ["black", "black"],
+					rgb:     ["red", "green", "blue"],
+					cmy:     ["cyan", "magenta", "gold"],
+					bright:  ["orangered", "gold", "lime", "dodgerblue"],
+					dark:    ["firebrick", "orange" ,"green" ,"blue"],
+					default: ["red", "darkorange", "gold", "lime", "dodgerblue"],
+					aroace:  ["orange", "gold", "silver", "steelblue", "navy"],
+					trans:   ["steelblue", "salmon", "silver", "salmon", "steelblue"],
+					pride:   ["red", "orange", "gold", "green", "blue", "purple"],
+				};
+				populate_presets(preset_area, color_selector, presets);
+
+				populate_color_selection(color_selector, presets.bright);
+				more_button.onclick = () => insert_color_line(color_selector);
+				less_button.onclick = () => remove_color_line(color_selector);
+				
+				zoom_range.oninput = () => zoom_label.value = Math.round(1000 * Math.pow(2, zoom_range.value)) / 1000;
+				zoom_label.oninput = () => zoom_range.value = Math.log(zoom_label.value) / Math.log(2);
+				zoom_label.oninput();
+				
+				// site content generation
+				apply_button.onclick = () => 
+				{
+					const chosen_colors = [];
+					for (let i = 0; i < color_selector.children.length - 1; ++i)
+					{
+						const element = document.getElementById(text_line_id(i));
+						console.assert(element, "element is missing!");
+						chosen_colors.push(element.value.trim());
+					}
+
+					const config = 
+					{
+						// size: { width: 100, height: 140 },
+						colors: chosen_colors,
+						zoom: zoom_label.value > 0 ? zoom_label.value : Math.pow(2, zoom_range.value),
+						is_rotational: (type_dropdown.value >> 0) & 0x01,
+						no_duplicates: (type_dropdown.value >> 1) & 0x01,
+						first_char: label_dropdown.value,
+						show_backside: sides_dropdown.value == 1,
+						card_sets: 1,
+					};
+					console.log(config);
+					populate_cards(content_element, config);
+				};
+
+				// finally, site content
+				apply_button.onclick();
+			});
+		</script>
+	</head>
+	<body>
+		<h1 class="noprint">Permutations</h1>
+		<div id="button_area" class="noprint">
+			<button id="config_button">show/hide config</button> <!-- popovertarget="config_area" -->
+		</div>
+		<div id="config_area" class="noprint"> <!-- popover -->
+		<h1>Presets</h1>
+			<div id="presets" class="button_field"></div>
+
+			<h1>Custom</h1>
+			<table class="form">
+				<tr>
+					<td>card type:</td>
+					<td>
+						<select id="card_type">
+							<!-- value bits: [0] rotational symmetry, [1] no duplicates -->
+							<option value="3">symmetric (unique)</option>
+							<option value="1">symmetric (all)</option>
+							<option value="0">asymmetric</option>
+						</select>
+					</td>
+				</tr>
+				<tr>
+					<td>zoom level:</td>
+					<td>
+						<input id="zoom_level_label" value="1" /><br />
+						<input id="zoom_level_range" type="range" value="0" min="-3" max="3" step="0.125" />
+					</td>
+				</tr>
+				<tr>
+					<td>colors:<div class="button_field"><button type="button" id="more_colors">more</button><button type="button" id="less_colors">less</button></div></td>
+					<td><div id="color_selector"></div></td>
+				</tr>
+				<tr>
+					<td>labels:</td>
+					<td>
+						<select id="label_type">
+							<option value="0">0123&#x2026;</option>
+							<option value="1" selected>1234&#x2026;</option>
+							<option value="A">ABCD&#x2026;</option>
+							<option value="a">abcd&#x2026;</option>
+						</select>
+					</td>
+				</tr>
+				<tr>
+					<td>sides:</td>
+					<td>
+						<select id="side_type">
+							<option value="0">front</option>
+							<option value="1">front + back</option>
+						</select>
+					</td>
+				</tr>
+				<tr>
+					<td colspan="2"><button type="button" id="apply">generate cards</button></td>
+				</tr>
+			</table>
+		</div>
+		<div id="content"></div>
+
+		<!--
+		<svg style="visibility: hidden; position: absolute;" xmlns="http://www.w3.org/2000/svg" width="0" height="0" viewbox="0 0 1 1" version="1.0">
+			<defs>
+				<linearGradient id="gradient_a_a">
+					<stop offset="20%" stop-color="orangered" />
+					<stop offset="80%" stop-color="dodgerblue" />
+				</linearGradient>
+				<linearGradient id="gradient_a_b">
+					<stop offset="20%" stop-color="orangered" />
+					<stop offset="80%" stop-color="lime" />
+				</linearGradient>
+				<linearGradient id="gradient_a_c">
+					<stop offset="20%" stop-color="orangered" />
+					<stop offset="80%" stop-color="gold" />
+				</linearGradient>
+				<linearGradient id="gradient_a_d">
+					<stop offset="20%" stop-color="orangered" />
+					<stop offset="80%" stop-color="orangered" />
+				</linearGradient>
+
+				<linearGradient id="gradient_b_a">
+					<stop offset="20%" stop-color="gold" />
+					<stop offset="80%" stop-color="dodgerblue" />
+				</linearGradient>
+				<linearGradient id="gradient_b_b">
+					<stop offset="20%" stop-color="gold" />
+					<stop offset="80%" stop-color="lime" />
+				</linearGradient>
+				<linearGradient id="gradient_b_c">
+					<stop offset="20%" stop-color="gold" />
+					<stop offset="80%" stop-color="gold" />
+				</linearGradient>
+				<linearGradient id="gradient_b_d">
+					<stop offset="20%" stop-color="gold" />
+					<stop offset="80%" stop-color="orangered" />
+				</linearGradient>
+
+				<linearGradient id="gradient_c_a">
+					<stop offset="20%" stop-color="lime" />
+					<stop offset="80%" stop-color="dodgerblue" />
+				</linearGradient>
+				<linearGradient id="gradient_c_b">
+					<stop offset="20%" stop-color="lime" />
+					<stop offset="80%" stop-color="lime" />
+				</linearGradient>
+				<linearGradient id="gradient_c_c">
+					<stop offset="20%" stop-color="lime" />
+					<stop offset="80%" stop-color="gold" />
+				</linearGradient>
+				<linearGradient id="gradient_c_d">
+					<stop offset="20%" stop-color="lime" />
+					<stop offset="80%" stop-color="orangered" />
+				</linearGradient>
+
+				<linearGradient id="gradient_d_a">
+					<stop offset="20%" stop-color="dodgerblue" />
+					<stop offset="80%" stop-color="dodgerblue" />
+				</linearGradient>
+				<linearGradient id="gradient_d_b">
+					<stop offset="20%" stop-color="dodgerblue" />
+					<stop offset="80%" stop-color="lime" />
+				</linearGradient>
+				<linearGradient id="gradient_d_c">
+					<stop offset="20%" stop-color="dodgerblue" />
+					<stop offset="80%" stop-color="gold" />
+				</linearGradient>
+				<linearGradient id="gradient_d_d">
+					<stop offset="20%" stop-color="dodgerblue" />
+					<stop offset="80%" stop-color="orangered" />
+				</linearGradient>
+				
+				<path id="up3"   fill="transparent" stroke-width="10" d="M 0 0 C 60 0 40 -90 100 -90"></path>
+				<path id="up2"   fill="transparent" stroke-width="10" d="M 0 0 C 60 0 40 -60 100 -60"></path>
+				<path id="up1"   fill="transparent" stroke-width="10" d="M 0 0 C 60 0 40 -30 100 -30"></path>
+				<path id="flat"  fill="transparent" stroke-width="10" d="M 0 0 L 100 0.00001"></path>
+				<path id="down1" fill="transparent" stroke-width="10" d="M 0 0 C 60 0 40 30 100 30"></path>
+				<path id="down2" fill="transparent" stroke-width="10" d="M 0 0 C 60 0 40 60 100 60"></path>
+				<path id="down3" fill="transparent" stroke-width="10" d="M 0 0 C 60 0 40 90 100 90"></path>
+
+				<circle id="connector" r="10" />
+				<g id="card_background">
+					<rect width="100" height="140" fill="white"></rect>
+					<use href="#connector" x="  0" y=" 25" fill="orangered" />
+					<use href="#connector" x="  0" y=" 55" fill="gold" />
+					<use href="#connector" x="  0" y=" 85" fill="lime" />
+					<use href="#connector" x="  0" y="115" fill="dodgerblue" />
+					<use href="#connector" x="100" y=" 25" fill="dodgerblue" />
+					<use href="#connector" x="100" y=" 55" fill="lime" />
+					<use href="#connector" x="100" y=" 85" fill="gold" />
+					<use href="#connector" x="100" y="115" fill="orangered" />
+				</g>
+			</defs>
+		</svg> 
+		
+		<div class="card">
+			<svg xmlns="http://www.w3.org/2000/svg" width="100" height="140" viewbox="0 0 100 140" version="1.0">
+				<use href="#card_background" />
+				<use href="#line_down_3" y=" 25" stroke="url(#gradient_a_d)" />
+				<use href="#line_up_1"   y=" 55" stroke="url(#gradient_b_a)" />
+				<use href="#line_up_1"   y=" 85" stroke="url(#gradient_c_b)" />
+				<use href="#line_up_1"   y="115" stroke="url(#gradient_d_c)" />
+			</svg>
+			<svg xmlns="http://www.w3.org/2000/svg" width="100" height="140" viewbox="0 0 100 140" version="1.0">
+				<use href="#card_background" />
+				<use href="#line_flat" y=" 25" stroke="url(#gradient_a_a)" />
+				<use href="#line_flat" y=" 55" stroke="url(#gradient_b_b)" />
+				<use href="#line_flat" y=" 85" stroke="url(#gradient_c_c)" />
+				<use href="#line_flat" y="115" stroke="url(#gradient_d_d)" />
+			</svg>
+		</div>
+		-->
+	</body>
+</html>
