@@ -1,5 +1,7 @@
 # Permutation Cards
 
+![](project_image.png)
+
 This is a small local website I made in March 2026, which generates a full set of permutation cards. The cards can be chained into a continuous line of permutations.
 
 These cards can be helpful for visualizing permutations when you're doing some work with them, or if you want to invent some kind of card chaining game (I'm sure there's something fun hidden in there).
@@ -39,3 +41,9 @@ The cards themselves are SVG, but they're not independent elements. Due to the s
 	<!-- pre-defined line shapes with pre-defined color gradients -->
 </svg>
 ```
+
+## Future Ideas
+
+- I'd like to generate a backside that contains as many dots as the card's degree. 
+	- Implemented as an even permutation circle (with an optional extra unaffected dot in the center), for symmetry.
+	- That way, it's immadiately clear, which "universe" the card belongs to.
