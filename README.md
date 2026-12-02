@@ -17,3 +17,25 @@ The config sidebar gives a lot of creative control. You can choose
 - whether to show/print the backside.
 
 What's currently not planned to be customizable is the backside and the card label font.
+
+## Generated SVGs
+
+The cards themselves are SVG, but they're not independent elements. Due to the similarity of the individual card components, they have been defined separately somewhere else in the HTML file, while each card simply references them:
+
+```html
+<!-- invisible storage element -->
+<svg style="visibility: hidden; position: absolute;" xmlns="http://www.w3.org/2000/svg" width="0" height="0" viewbox="0 0 1 1" version="1.0">
+	<defs>
+		<g id="card_background">
+			<!-- static part that every card shares -->
+		</g>
+		<!-- colors, shapes, groups. each with its own unique id="" -->
+	</defs>
+</svg>
+
+<!-- visible svg that makes use (hah, literally!) of the elements above, by using their defined ids. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="140" viewbox="0 0 100 140" version="1.0">
+	<use href="#card_background" />
+	<!-- pre-defined line shapes with pre-defined color gradients -->
+</svg>
+```
